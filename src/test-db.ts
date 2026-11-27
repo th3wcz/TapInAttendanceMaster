@@ -20,7 +20,7 @@ async function checkDailyHours(employeeId: number, date: string) {
 
 async function runDemo() {
   const cardId = "0411223344";
-  const employeeId = 1;
+  const employeeId = 2;
   const demoDate = "2026-11-27";
 
   await simulateTap(cardId, `${demoDate}T08:00:00.000+01:00`); // Příchod

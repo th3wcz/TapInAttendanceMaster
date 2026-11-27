@@ -1,7 +1,8 @@
 import { Request, Response } from "express";
 import { pool } from "../config/database";
 
-type TypZaznamu = "PRICHOD" | "ODCHOD";
+
+type TypZaznamu = "IN" | "OUT";
 
 function parseTimestamp(rawTimestamp: unknown): Date {
   if (typeof rawTimestamp === "string" || typeof rawTimestamp === "number") {
@@ -32,7 +33,7 @@ export async function handleTap(req: Request, res: Response) {
   try {
     await client.query("BEGIN");
 
-    // 1. Najít zaměstnance a kartu podle UID
+    //1. Spojuje kartu společně s jejím zaměstnancem a získává informace o zaměstnanci
     const cardResult = await client.query(
       `
       SELECT
@@ -73,8 +74,9 @@ export async function handleTap(req: Request, res: Response) {
       [row.zamestnanec_id]
     );
 
+    // Logika příchod odchod na základě posledního záznamu
     const lastTyp: TypZaznamu | undefined = lastRecordResult.rows[0]?.typ;
-    const novyTyp: TypZaznamu = lastTyp === "PRICHOD" ? "ODCHOD" : "PRICHOD";
+    const novyTyp: TypZaznamu = lastTyp === "IN" ? "OUT" : "IN";
 
     // 3. Uložit nový záznam do tabulky dochazka_zaznam
     const insertResult = await client.query(
@@ -89,7 +91,8 @@ export async function handleTap(req: Request, res: Response) {
     await client.query("COMMIT");
 
     return res.status(201).json({
-      message: `Zaznamenán ${novyTyp === "PRICHOD" ? "příchod" : "odchod"}.`,
+      // Převádíme typ záznamu na český text (následně použít k vypsáni na displej)
+      message: `Zaznamenán ${novyTyp === "IN" ? "příchod" : "odchod"}.`,
       zamestnanec: {
         zamestnanec_id: row.zamestnanec_id,
         jmeno: row.jmeno,
@@ -131,15 +134,16 @@ export async function getDailyHours(req: Request, res: Response) {
       [employeeId, dateStr]
     );
 
+    // Následně spočítáme celkový čas mezi páry IN a OUT záznamů porovnáním hodnot z databáze.
     let totalMs = 0;
     let activeArrivalMs: number | null = null;
     const pairs: Array<{ prichod: string; odchod: string; hodiny: number }> = [];
 
     for (const rec of recordsResult.rows) {
       const recMs = new Date(rec.cas).getTime();
-      if (rec.typ === "PRICHOD") {
+      if (rec.typ === "IN") {
         activeArrivalMs = recMs;
-      } else if (rec.typ === "ODCHOD" && activeArrivalMs !== null) {
+      } else if (rec.typ === "OUT" && activeArrivalMs !== null) {
         const diffMs = Math.max(0, recMs - activeArrivalMs);
         totalMs += diffMs;
         pairs.push({
